@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zenmax AI — پنل مدیریت</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{--bg:var(--tg-theme-bg-color,#fff);--fg:var(--tg-theme-text-color,#111);
+        --hint:var(--tg-theme-hint-color,#888);--btn:var(--tg-theme-button-color,#2481cc);
+        --btnfg:var(--tg-theme-button-text-color,#fff);--card:var(--tg-theme-secondary-bg-color,#f2f2f7)}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:var(--bg);color:var(--fg)}
+  header{padding:16px 16px 8px} h1{font-size:20px;margin:0} .sub{color:var(--hint);font-size:13px;margin-top:4px}
+  nav{display:flex;gap:8px;padding:10px 16px;overflow-x:auto}
+  nav button{border:0;border-radius:999px;padding:8px 14px;background:var(--card);color:var(--fg);font:inherit;white-space:nowrap;cursor:pointer}
+  nav button.active{background:var(--btn);color:var(--btnfg)}
+  main{padding:6px 16px 32px} section{display:none} section.active{display:block}
+  .card{background:var(--card);border-radius:14px;padding:14px;margin:12px 0}
+  .card h2{font-size:16px;margin:0 0 8px}
+  textarea{width:100%;min-height:170px;border:1px solid #0002;border-radius:10px;padding:10px;
+           font:inherit;line-height:1.9;background:var(--bg);color:var(--fg);resize:vertical}
+  .src{font-size:12px;color:var(--hint);word-break:break-all;margin:8px 0}
+  .row{display:flex;gap:8px} .row button{flex:1;border:0;border-radius:10px;padding:12px;font:inherit;cursor:pointer}
+  .approve{background:var(--btn);color:var(--btnfg)} .reject{background:#0001;color:var(--fg)}
+  .empty{color:var(--hint);text-align:center;padding:32px 0}
+  #status{position:fixed;bottom:14px;right:16px;left:16px;background:var(--fg);color:var(--bg);
+          border-radius:10px;padding:12px;text-align:center;display:none}
+</style>
+</head>
+<body>
+<header><h1>Zenmax AI</h1><div class="sub">پنل مدیریت کانال @Zenmaxai — هیچ پستی بدون تأیید تو منتشر نمی‌شود.</div></header>
+<nav id="tabs"></nav>
+<main>
+  <section data-module="drafts"></section>
+  <section data-module="sources"><div class="empty">بخش «منابع» به‌زودی — جدا از بقیه بخش‌ها اضافه می‌شود.</div></section>
+  <section data-module="queue"><div class="empty">بخش «صف انتشار» به‌زودی.</div></section>
+  <section data-module="stats"><div class="empty">بخش «آمار کانال» به‌زودی.</div></section>
+  <section data-module="settings"><div class="empty">بخش «تنظیمات» به‌زودی.</div></section>
+</main>
+<div id="status"></div>
+<script>
+"use strict";
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+/* Modules are independent: add a section by adding one entry + one <section>. */
+const MODULES = [
+  {id:"drafts",   label:"📝 پیش‌نویس‌ها"},
+  {id:"sources",  label:"🔎 منابع"},
+  {id:"queue",    label:"🗓 صف انتشار"},
+  {id:"stats",    label:"📊 آمار"},
+  {id:"settings", label:"⚙️ تنظیمات"},
+];
+
+/* Drafts are intentionally not embedded in the public build. */
+let drafts = [];
+
+const tabs = document.getElementById("tabs");
+function show(id){
+  document.querySelectorAll("section").forEach(s=>s.classList.toggle("active", s.dataset.module===id));
+  tabs.querySelectorAll("button").forEach(b=>b.classList.toggle("active", b.dataset.id===id));
+}
+MODULES.forEach(m=>{
+  const b=document.createElement("button"); b.textContent=m.label; b.dataset.id=m.id;
+  b.onclick=()=>show(m.id); tabs.appendChild(b);
+});
+
+function toast(msg){ const s=document.getElementById("status"); s.textContent=msg; s.style.display="block";
+  setTimeout(()=>s.style.display="none", 3500); }
+
+/* Actions go back to the bot via sendData (keyboard-button Mini Apps).
+   The bot side re-checks the admin and only then publishes; no token here. */
+function send(payload){
+  if (tg && tg.sendData) { tg.sendData(JSON.stringify(payload)); return true; }
+  toast("این صفحه باید از داخل تلگرام و با دکمه بات باز شود تا دکمه‌ها کار کنند.");
+  return false;
+}
+
+function renderDrafts(){
+  const box=document.querySelector('[data-module="drafts"]'); box.innerHTML="";
+  if(!drafts.length){ box.innerHTML='<div class="empty">پیش‌نویسی نمانده. 🎉</div>'; return; }
+  drafts.forEach(d=>{
+    const card=document.createElement("div"); card.className="card";
+    const h=document.createElement("h2"); h.textContent=d.title; card.appendChild(h);
+    const ta=document.createElement("textarea"); ta.value=d.text; card.appendChild(ta);
+    const src=document.createElement("div"); src.className="src";
+    src.innerHTML='منبع: <a href="'+d.source+'" target="_blank" rel="noopener">'+d.source+"</a>";
+    card.appendChild(src);
+    const row=document.createElement("div"); row.className="row";
+    const ok=document.createElement("button"); ok.className="approve"; ok.textContent="✅ تأیید و انتشار";
+    ok.onclick=()=>{
+      let text=ta.value.trim();
+      if(!text.endsWith("@Zenmaxai")) text+="\n\n@Zenmaxai";
+      if(send({action:"approve", id:d.id, text})) { drafts=drafts.filter(x=>x.id!==d.id); renderDrafts(); }
+    };
+    const no=document.createElement("button"); no.className="reject"; no.textContent="❌ رد";
+    no.onclick=()=>{ if(send({action:"reject", id:d.id})) { drafts=drafts.filter(x=>x.id!==d.id); renderDrafts(); } };
+    row.append(ok,no); card.appendChild(row); box.appendChild(card);
+  });
+}
+renderDrafts(); show("drafts");
+</script>
+</body>
+</html>
