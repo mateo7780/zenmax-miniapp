@@ -52,7 +52,33 @@ const MODULES = [
   {id:"settings", label:"⚙️ تنظیمات"},
 ];
 
-/* Drafts are intentionally not embedded in the public build. */
+/* Drafts are intentionally not embedded in the public build. The bot
+   delivers them privately in the launch URL hash fragment (#d=<base64url
+   JSON>); fragments are never sent to the hosting server. */
+async function loadDraftsFromHash(){
+  try{
+    const hash = location.hash.replace(/^#/,"");
+    const param = hash.split("&").map(p=>p.split("=")).find(p=>p[0]==="d");
+    if(!param || !param[1]) return [];
+    let value = decodeURIComponent(param.slice(1).join("="));
+    const gzipped = value.startsWith("gz.");
+    if(gzipped) value = value.slice(3);
+    let b64 = value.replace(/-/g,"+").replace(/_/g,"/");
+    while(b64.length % 4) b64 += "=";
+    let bytes = Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
+    if(gzipped){
+      const stream = new Blob([bytes]).stream()
+        .pipeThrough(new DecompressionStream("gzip"));
+      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    const list = Array.isArray(parsed) ? parsed : parsed.drafts;
+    if(!Array.isArray(list)) return [];
+    return list.filter(d=>d && d.id && d.title && typeof d.text==="string")
+               .map(d=>({id:String(d.id), title:String(d.title),
+                         text:String(d.text), source:String(d.source||"")}));
+  }catch(e){ return []; }
+}
 let drafts = [];
 
 const tabs = document.getElementById("tabs");
@@ -78,14 +104,18 @@ function send(payload){
 
 function renderDrafts(){
   const box=document.querySelector('[data-module="drafts"]'); box.innerHTML="";
-  if(!drafts.length){ box.innerHTML='<div class="empty">پیش‌نویسی نمانده. 🎉</div>'; return; }
+  if(!drafts.length){ box.innerHTML='<div class="empty">پیش‌نویسی اینجا نیست.<br>از دکمه «📝 پیش‌نویس‌ها» که بات برات فرستاده بازش کن تا پیش‌نویس‌ها لود بشن.</div>'; return; }
   drafts.forEach(d=>{
     const card=document.createElement("div"); card.className="card";
     const h=document.createElement("h2"); h.textContent=d.title; card.appendChild(h);
     const ta=document.createElement("textarea"); ta.value=d.text; card.appendChild(ta);
-    const src=document.createElement("div"); src.className="src";
-    src.innerHTML='منبع: <a href="'+d.source+'" target="_blank" rel="noopener">'+d.source+"</a>";
-    card.appendChild(src);
+    if(d.source){
+      const src=document.createElement("div"); src.className="src";
+      src.append("منبع: ");
+      const a=document.createElement("a"); a.href=d.source; a.target="_blank";
+      a.rel="noopener"; a.textContent=d.source; src.appendChild(a);
+      card.appendChild(src);
+    }
     const row=document.createElement("div"); row.className="row";
     const ok=document.createElement("button"); ok.className="approve"; ok.textContent="✅ تأیید و انتشار";
     ok.onclick=()=>{
@@ -99,6 +129,7 @@ function renderDrafts(){
   });
 }
 renderDrafts(); show("drafts");
+loadDraftsFromHash().then(list=>{ drafts=list; renderDrafts(); });
 </script>
 </body>
 </html>
